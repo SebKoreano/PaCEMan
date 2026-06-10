@@ -34,7 +34,7 @@ public class ServidorJuego implements Publisher {
         this.subscribers = new ArrayList<>();
     }
 
-    public Partida crearPartida(Jugador jugador) {
+    public synchronized Partida crearPartida(Jugador jugador) {
         Partida partida = new Partida(siguientePartidaId++, jugador, Laberinto.crearDemo());
         partida.agregarConsumible(new PuntoPequeno(100, new Posicion(2, 1)));
         partida.agregarConsumible(new PuntoPequeno(101, new Posicion(3, 1)));
@@ -50,7 +50,7 @@ public class ServidorJuego implements Publisher {
         return partida;
     }
 
-    public void registrarCliente(Cliente cliente) {
+    public synchronized void registrarCliente(Cliente cliente) {
         clientes.add(cliente);
         subscribe(cliente);
         cliente.conectar();
@@ -60,7 +60,7 @@ public class ServidorJuego implements Publisher {
         notify(new EventoJuego(TipoEventoJuego.CLIENTE_REGISTRADO, "Cliente registrado: " + cliente.getNombre()));
     }
 
-    public void procesarComando(ComandoAdministrador comando) {
+    public synchronized void procesarComando(ComandoAdministrador comando) {
         String descripcion = switch (comando.getTipo()) {
             case CREAR_FANTASMA -> crearFantasmaDesdeComando(comando);
             case CREAR_FRUTA -> crearFrutaDesdeComando(comando);
@@ -74,7 +74,7 @@ public class ServidorJuego implements Publisher {
                 partida == null ? null : partida.crearEstado()));
     }
 
-    public void procesarEvento(EventoJugador evento) {
+    public synchronized void procesarEvento(EventoJugador evento) {
         if (evento.getAccion() != TipoAccionJugador.MOVER) {
             return;
         }
@@ -89,7 +89,7 @@ public class ServidorJuego implements Publisher {
         notify(new EventoJuego(TipoEventoJuego.MOVIMIENTO_JUGADOR, descripcion, partida.crearEstado()));
     }
 
-    public void actualizarPartida(Partida partida) {
+    public synchronized void actualizarPartida(Partida partida) {
         partida.actualizar();
         notify(new EventoJuego(TipoEventoJuego.ESTADO_ACTUALIZADO, "Partida actualizada.", partida.crearEstado()));
     }
@@ -161,9 +161,24 @@ public class ServidorJuego implements Publisher {
         return partidas.isEmpty() ? null : partidas.get(0);
     }
 
+    public synchronized Partida obtenerPartidaPrincipal() {
+        return obtenerPrimeraPartida();
+    }
+
+    public synchronized Partida obtenerOCrearPartidaPrincipal(Jugador jugador) {
+        Partida partida = obtenerPrimeraPartida();
+        if (partida == null) {
+            return crearPartida(jugador);
+        }
+        jugador.asignarPartida(partida);
+        return partida;
+    }
+
     @Override
     public void subscribe(Subscriber subscriber) {
-        subscribers.add(subscriber);
+        if (!subscribers.contains(subscriber)) {
+            subscribers.add(subscriber);
+        }
     }
 
     @Override
@@ -173,7 +188,8 @@ public class ServidorJuego implements Publisher {
 
     @Override
     public void notify(EventoJuego evento) {
-        for (Subscriber subscriber : subscribers) {
+        List<Subscriber> copiaSubscribers = List.copyOf(subscribers);
+        for (Subscriber subscriber : copiaSubscribers) {
             subscriber.update(evento);
         }
     }
